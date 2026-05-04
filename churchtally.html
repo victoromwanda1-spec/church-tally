@@ -1,0 +1,777 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=yes">
+    <title>SHMA | Super Highway Main Altar - Attendance System</title>
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0-beta3/css/all.min.css">
+    <link href="https://fonts.googleapis.com/css2?family=Inter:opsz,wght@14..32,300;400;500;600;700&display=swap" rel="stylesheet">
+    <script src="https://cdn.sheetjs.com/xlsx-0.20.2/package/dist/xlsx.full.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+
+    <!-- ✅ STEP 1: Firebase SDK -->
+    <script type="module">
+        import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
+        import { getFirestore, collection, doc, setDoc, getDoc, getDocs, deleteDoc, onSnapshot, serverTimestamp }
+            from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
+
+        // ✅ STEP 2: Paste YOUR Firebase config here (see setup guide below)
+        const firebaseConfig = {
+            apiKey: "AIzaSyB-I8Ivi2Jc34JfNIHXRe37y4LDnAXxcCk",
+            authDomain: "super-highway-altar.firebaseapp.com",
+            projectId: "super-highway-altar",
+            storageBucket: "super-highway-altar.firebasestorage.app",
+            messagingSenderId: "962492358542",
+            appId: "1:962492358542:web:5af92335872f7891e98edf"
+        };
+
+        const app = initializeApp(firebaseConfig);
+        const db = getFirestore(app);
+
+        // ===== DB HELPERS =====
+        async function saveDoc(collectionName, id, data) {
+            await setDoc(doc(db, collectionName, String(id)), { ...data, _updatedAt: serverTimestamp() });
+        }
+        async function deleteDocument(collectionName, id) {
+            await deleteDoc(doc(db, collectionName, String(id)));
+        }
+        async function loadCollection(collectionName) {
+            const snap = await getDocs(collection(db, collectionName));
+            return snap.docs.map(d => ({ ...d.data(), id: d.id }));
+        }
+
+        // ===== REAL-TIME LISTENER: members sync live across all devices =====
+        function listenMembers(callback) {
+            return onSnapshot(collection(db, "shma_members"), snap => {
+                const members = snap.docs.map(d => ({ ...d.data(), id: d.id }));
+                callback(members);
+            });
+        }
+
+        // Expose DB functions globally for the rest of the script
+        window._db = { saveDoc, deleteDocument, loadCollection, listenMembers };
+        window._dbReady = true;
+        document.dispatchEvent(new Event("dbReady"));
+    </script>
+
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body { background: linear-gradient(135deg, #e8f0e8 0%, #d4e4d4 100%); font-family: 'Inter', sans-serif; padding: 25px 20px; color: #1e2a3e; min-height: 100vh; }
+        .container { max-width: 1500px; margin: 0 auto; }
+
+        /* Sync status banner */
+        #syncStatus {
+            position: fixed; top: 0; left: 0; right: 0; z-index: 9999;
+            padding: 8px 20px; font-size: 13px; font-weight: 600;
+            text-align: center; transition: all 0.4s;
+        }
+        #syncStatus.connecting { background: #f0c040; color: #333; }
+        #syncStatus.synced     { background: #2c5e2a; color: white; }
+        #syncStatus.error      { background: #b13e3e; color: white; }
+        body { padding-top: 45px; }
+
+        /* Setup guide overlay */
+        #setupGuide {
+            display: none; position: fixed; inset: 0; background: rgba(0,0,0,0.75);
+            z-index: 10000; align-items: center; justify-content: center;
+        }
+        #setupGuide.show { display: flex; }
+        .setup-box {
+            background: white; border-radius: 24px; padding: 2rem; max-width: 600px;
+            width: 90%; max-height: 90vh; overflow-y: auto;
+        }
+        .setup-box h2 { color: #2c5e2a; margin-bottom: 1rem; }
+        .setup-box ol { padding-left: 1.4rem; line-height: 2.2; }
+        .setup-box code { background: #f0f0f0; padding: 2px 8px; border-radius: 6px; font-size: 0.85rem; }
+        .setup-box .close-btn { margin-top: 1.5rem; }
+
+        .header {
+            background: white; border-radius: 48px; padding: 1.5rem 2rem;
+            margin-bottom: 2rem; text-align: center;
+            box-shadow: 0 15px 35px rgba(0,0,0,0.1); border-bottom: 5px solid #d4af37;
+        }
+        .logo-area { display: flex; justify-content: center; align-items: center; gap: 20px; flex-wrap: wrap; margin-bottom: 15px; }
+        .circular-logo {
+            width: 100px; height: 100px;
+            background: linear-gradient(145deg, #000080, #000080);
+            border-radius: 50%; display: flex; align-items: center; justify-content: center;
+            box-shadow: 0 8px 20px rgba(0,0,0,0.15); border: 3px solid #d4af37;
+        }
+        .circular-logo i { font-size: 48px; color: #FFFFFF; }
+        .title-wrapper h1 {
+            font-size: 2rem; font-weight: 800;
+            background: linear-gradient(135deg, #1e4620, #6b8c42);
+            background-clip: text; -webkit-background-clip: text; color: transparent;
+        }
+        .title-wrapper p { color: #7a6a3a; font-weight: 500; margin-top: 5px; letter-spacing: 1px; }
+        .ministry-tag { background: #2c5e2a; color: white; padding: 5px 20px; border-radius: 40px; font-size: 0.75rem; display: inline-block; margin-top: 10px; }
+
+        .role-banner {
+            background: white; border-radius: 40px; padding: 0.8rem 2rem; margin-bottom: 1.5rem;
+            display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap;
+            box-shadow: 0 4px 12px rgba(0,0,0,0.05); border-left: 8px solid #d4af37;
+        }
+        .role-badge { font-weight: 700; padding: 8px 18px; border-radius: 40px; font-size: 0.85rem; }
+        .admin-badge { background: #2c5e2a; color: white; }
+        .user-badge { background: #e0c87c; color: #2c3e2b; }
+        .login-card { display: flex; gap: 12px; background: #f9f6eb; padding: 8px 20px; border-radius: 60px; flex-wrap: wrap; }
+        .login-card input { padding: 8px 16px; border-radius: 30px; border: 1px solid #ccc; }
+
+        button {
+            background: #2c5e2a; border: none; padding: 8px 20px; border-radius: 30px;
+            font-weight: 600; color: white; cursor: pointer; display: inline-flex;
+            align-items: center; gap: 8px; transition: 0.2s; font-family: 'Inter', sans-serif;
+        }
+        .btn-outline { background: transparent; border: 2px solid #2c5e2a; color: #2c5e2a; }
+        .btn-outline:hover { background: #2c5e2a; color: white; }
+        .btn-danger { background: #b13e3e; }
+        .btn-pdf { background: #dc3545; }
+        .btn-png { background: #17a2b8; }
+        .btn-sms { background: #1e6f5c; }
+        .card {
+            background: white; border-radius: 28px; padding: 1.6rem 2rem; margin-bottom: 2rem;
+            box-shadow: 0 8px 20px rgba(0,0,0,0.06); transition: transform 0.2s;
+        }
+        .card h2 { font-size: 1.35rem; border-left: 6px solid #d4af37; padding-left: 16px; margin-bottom: 1.2rem; display: flex; align-items: center; gap: 12px; }
+        .form-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 1rem; margin-bottom: 1.2rem; }
+        .input-group { display: flex; flex-direction: column; gap: 5px; }
+        .input-group label { font-weight: 600; font-size: 0.75rem; color: #4a6741; }
+        input, select { padding: 10px 14px; border: 1.5px solid #e2e8f0; border-radius: 20px; font-family: 'Inter', sans-serif; }
+        textarea { padding: 10px 14px; border: 1.5px solid #e2e8f0; border-radius: 20px; font-family: 'Inter', sans-serif; resize: vertical; }
+        .radio-group { display: flex; gap: 15px; flex-wrap: wrap; background: #f9fafb; padding: 8px 14px; border-radius: 28px; }
+        table { width: 100%; border-collapse: collapse; font-size: 0.8rem; }
+        th { background: #eef3e6; padding: 12px 6px; text-align: left; }
+        td { padding: 10px 6px; border-bottom: 1px solid #e2e8f0; }
+        .status-badge { padding: 4px 12px; border-radius: 30px; font-weight: 700; font-size: 0.7rem; }
+        .present { background: #c8e6d9; color: #1e4a2a; }
+        .absent { background: #ffe0db; color: #b13e3e; }
+        .flex-actions { display: flex; flex-wrap: wrap; gap: 10px; margin: 15px 0; }
+        .tally-result { background: #fef8e7; border-radius: 20px; padding: 20px; margin-top: 15px; text-align: center; }
+        .date-badge { background: #d4af37; color: #1e2a3e; padding: 8px 16px; border-radius: 30px; display: inline-flex; align-items: center; gap: 8px; }
+        .send-to-input { display: flex; gap: 10px; align-items: center; margin-top: 15px; flex-wrap: wrap; }
+        .note-text { font-size: 12px; background: #fef0cf; padding: 6px 12px; border-radius: 20px; display: inline-block; }
+        .log-area { background: #fef7e8; border-radius: 24px; padding: 1rem; max-height: 250px; overflow-y: auto; font-family: monospace; font-size: 0.7rem; }
+        @media (max-width: 700px) { .card { padding: 1.2rem; } .role-banner { flex-direction: column; gap: 12px; } .circular-logo { width: 70px; height: 70px; } .circular-logo i { font-size: 35px; } }
+    </style>
+</head>
+<body>
+
+<!-- Sync status indicator -->
+<div id="syncStatus" class="connecting"><i class="fas fa-circle-notch fa-spin"></i> Connecting to cloud database...</div>
+
+<!-- Firebase Setup Guide Overlay -->
+<div id="setupGuide">
+    <div class="setup-box">
+        <h2>🔥 Firebase Setup (One-time, Free)</h2>
+        <p>Your app needs a free Firebase project to save data online. Follow these steps:</p>
+        <ol>
+            <li>Go to <strong>console.firebase.google.com</strong> and sign in with Google</li>
+            <li>Click <strong>"Add project"</strong> → name it <code>shma-attendance</code> → Create</li>
+            <li>In your project, click <strong>"Firestore Database"</strong> in the left menu</li>
+            <li>Click <strong>"Create database"</strong> → choose <strong>Test mode</strong> → Next → Enable</li>
+            <li>Click the <strong>⚙️ gear icon</strong> → <strong>Project settings</strong></li>
+            <li>Scroll to <strong>"Your apps"</strong> → click <strong>&lt;/&gt; Web</strong> → Register app</li>
+            <li>Copy the <code>firebaseConfig</code> object shown</li>
+            <li>Open this HTML file in a text editor, find the section that says <strong>PASTE_YOUR_API_KEY</strong> etc. and replace with your config values</li>
+            <li>Save the file and re-open it in your browser</li>
+        </ol>
+        <p style="margin-top:1rem; background:#fef0cf; padding:10px; border-radius:12px;">
+            ⚡ Once done, <strong>any device</strong> that opens the file (or your hosted URL) will share the same attendance data in real-time!
+        </p>
+        <button class="close-btn" onclick="document.getElementById('setupGuide').classList.remove('show')">
+            <i class="fas fa-times"></i> I'll set it up later
+        </button>
+    </div>
+</div>
+
+<div class="container">
+    <!-- Header -->
+    <div class="header">
+        <div class="logo-area">
+            <div class="circular-logo">
+                <i class="fas fa-dove"></i>
+            </div>
+            <div class="title-wrapper">
+                <h1>SUPER HIGHWAY MAIN ALTAR</h1>
+                <p>Thika West Region</p>
+                <div class="ministry-tag"><i class="fas fa-hands-praying"></i> Ministry of Repentance & Holiness</div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Role & Authentication -->
+    <div class="role-banner">
+        <div class="role-selector" style="display: flex; gap: 15px; align-items: center;">
+            <div id="roleDisplay" class="role-badge user-badge"><i class="fas fa-user"></i> USER MODE</div>
+        </div>
+        <div class="login-card">
+            <input type="password" id="accessKey" placeholder="Password" value="">
+            <button id="switchAdminBtn"><i class="fas fa-lock"></i> Admin Login</button>
+            <button id="switchUserBtn" class="btn-outline"><i class="fas fa-sign-out-alt"></i> Switch to User</button>
+        </div>
+    </div>
+
+    <!-- Admin: Create User Accounts -->
+    <div id="createUserSection" class="card" style="display: none;">
+        <h2><i class="fas fa-users-cog"></i> Create User Accounts (Admin Only)</h2>
+        <div class="form-grid">
+            <div class="input-group"><label>Full Name</label><input type="text" id="newUserName" placeholder="e.g., John Mwangi" value="John Mwangi"></div>
+            <div class="input-group"><label>Contact</label><input type="text" id="newUserContact" placeholder="0725801013" value="0725801013"></div>
+            <div class="input-group"><label>Password</label><input type="text" id="newUserPassword" placeholder="Set password" value="user123"></div>
+        </div>
+        <div class="flex-actions"><button id="createUserBtn"><i class="fas fa-user-plus"></i> Create User</button><button id="resetUserFormBtn" class="btn-outline">Reset</button></div>
+        <hr><h3>Registered Users</h3>
+        <div style="max-height: 200px; overflow-y: auto;"><table id="userAccountsTable"><thead><tr><th>NAME</th><th>CONTACT</th><th>CREATED</th><th>ACTION</th></tr></thead><tbody id="userAccountsList"></tbody></table></div>
+    </div>
+
+    <!-- Member Registration -->
+    <div class="card">
+        <h2><i class="fas fa-user-plus"></i> Register New Member (One-time Registration)</h2>
+        <div class="form-grid">
+            <div class="input-group"><label>Full Name *</label><input type="text" id="regName" placeholder="Full Name"></div>
+            <div class="input-group"><label>Contact *</label><input type="text" id="regContact" placeholder="Phone Number"></div>
+            <div class="input-group"><label>Residence</label><input type="text" id="regResidence" placeholder="Area/Estate"></div>
+            <div class="input-group"><label>ID NUMBER/PASSPORT</label><input type="text" id="regPassport" placeholder="ID or Passport Number"></div>
+            <div class="input-group"><label>Category *</label>
+                <div class="radio-group">
+                    <span><input type="radio" name="visitorType" value="adult" checked> Adult</span>
+                    <span><input type="radio" name="visitorType" value="child"> Child</span>
+                    <span><input type="radio" name="visitorType" value="firstTimeVisitor"> First Time Visitor</span>
+                    <span><input type="radio" name="visitorType" value="repentanceVisitor"> Visitor from Repentance</span>
+                </div>
+            </div>
+        </div>
+        <div class="flex-actions"><button id="registerBtn"><i class="fas fa-save"></i> Register Member</button><button id="clearFormBtn" class="btn-outline"><i class="fas fa-eraser"></i> Clear</button></div>
+    </div>
+
+    <!-- Members Table -->
+    <div class="card">
+        <h2><i class="fas fa-users"></i> Congregation Roll & Attendance <span id="liveIndicator" style="font-size:0.7rem; background:#2c5e2a; color:white; padding:3px 10px; border-radius:20px; margin-left:8px;">🔴 LIVE</span></h2>
+        <div style="overflow-x: auto;"><table id="membersTable"><thead><tr><th>#</th><th>NAME / BY</th><th>CONTACT</th><th>RESIDENCE</th><th>ID NUMBER/PASSPORT</th><th>CATEGORY</th><th>STATUS</th><th>ACTIONS</th></tr></thead><tbody id="membersTableBody"><tr><td colspan="8" style="text-align:center;">Connecting to database…</td></tr></tbody></table></div>
+    </div>
+
+    <!-- Reports -->
+    <div class="card">
+        <h2><i class="fas fa-chart-line"></i> Generate Reports (Printable, PDF, PNG)</h2>
+        <div class="form-grid">
+            <div class="input-group"><label>Sunday Service Date</label><input type="date" id="sundayServiceDate"></div>
+        </div>
+        <div class="flex-actions">
+            <button id="generateTallyBtn" style="background:#d4af37; color:#1e2a3e;"><i class="fas fa-clipboard-list"></i> Sunday Tally</button>
+            <button id="generateMembersDetailBtn"><i class="fas fa-address-card"></i> Members Detail Sheet</button>
+            <button id="exportExcelBtn"><i class="fas fa-file-excel"></i> Export Excel</button>
+            <button id="fetchAbsentBtn" class="btn-outline"><i class="fas fa-user-slash"></i> Show Absent</button>
+        </div>
+        <div id="reportDisplay" class="tally-result" style="display: none;"></div>
+        <div id="sendReportSection" class="send-to-input" style="display: none;">
+            <input type="text" id="recipientInfo" placeholder="Recipient (Email/Phone)" style="flex:1;">
+            <button id="sendAsPdfBtn" class="btn-pdf"><i class="fas fa-file-pdf"></i> Share as PDF</button>
+            <button id="sendAsPngBtn" class="btn-png"><i class="fas fa-image"></i> Share as PNG</button>
+            <button id="whatsappShareBtn" class="btn-sms"><i class="fab fa-whatsapp"></i> WhatsApp</button>
+        </div>
+        <div id="absentListPreview" style="margin-top: 15px; background:#fff8ec; border-radius:20px; padding:12px;"></div>
+    </div>
+
+    <!-- SMS Broadcast -->
+    <div class="card" id="smsSection" style="display: none;">
+        <h2><i class="fas fa-broadcast-tower"></i> SMS Broadcast (Follow-up)</h2>
+        <div class="form-grid">
+            <div class="input-group"><label>Sender Phone</label><input type="text" id="smsSenderPhone" placeholder="Enter phone number that will send SMS"></div>
+        </div>
+        <textarea id="smsMessage" rows="3" placeholder="Type message here...">🙏 Greetings from Super Highway Main Altar! Join us next Sunday for Repentance & Holiness service. God bless you!</textarea>
+        <div class="flex-actions" style="margin-top: 12px;">
+            <button id="sendToAllBtn" class="btn-sms"><i class="fas fa-users"></i> Send to ALL Members</button>
+            <button id="sendToAbsentBtn" style="background:#c97e2a;"><i class="fas fa-user-slash"></i> Send to ABSENT Members</button>
+            <button id="copyNumbersBtn" class="btn-outlinein"><i class="fas fa-copy"></i> Copy Numbers</button>
+        </div>
+        <div style="margin-top:12px; font-size:12px; color:#5a5a5a;">Enter the sender phone number here. On a phone, this will open the SMS composer so the message can be sent from that device.</div>
+        <div id="smsResult" style="margin-top: 10px; font-size: 12px;"></div>
+    </div>
+
+    <!-- Activity Log -->
+    <div class="card" id="adminLogCard" style="display: none;">
+        <h2><i class="fas fa-history"></i> System Activity Log</h2>
+        <div id="activityLogContainer" class="log-area"></div>
+        <button id="clearLogBtn" class="btn-outline" style="margin-top:10px;">Clear Log</button>
+    </div>
+</div>
+
+<script>
+    // ========== WAIT FOR FIREBASE ==========
+    let members = [];
+    let adminAccounts = [];
+    let userAccounts = [];
+    let activityLog = [];
+    let currentRole = "user";
+    const MASTER_ADMIN = { id: "master_admin", name: "Super Admin", contact: "0700799828", password: "admin123", isMaster: true, role: "admin", createdAt: new Date().toISOString() };
+
+    // Show setup guide if config not filled in
+    window.addEventListener("load", () => {
+        const scripts = document.querySelectorAll("script[type='module']");
+        // Check if it's still placeholder config
+        setTimeout(() => {
+            if (!window._dbReady) {
+                setSyncStatus("error", "⚠️ Firebase not configured yet — click here to see setup guide");
+                document.getElementById("syncStatus").style.cursor = "pointer";
+                document.getElementById("syncStatus").onclick = () => document.getElementById("setupGuide").classList.add("show");
+                document.getElementById("setupGuide").classList.add("show");
+                // Fall back to localStorage so app still works locally
+                fallbackToLocalStorage();
+            }
+        }, 3000);
+    });
+
+    function setSyncStatus(type, msg) {
+        const el = document.getElementById("syncStatus");
+        el.className = type;
+        el.innerHTML = msg;
+    }
+
+    // ========== FIREBASE INTEGRATION ==========
+    document.addEventListener("dbReady", async () => {
+        setSyncStatus("connecting", '<i class="fas fa-circle-notch fa-spin"></i> Loading data from cloud…');
+        try {
+            // Load non-member data once
+            const admins = await window._db.loadCollection("shma_admin_accounts");
+            adminAccounts = admins.length ? admins : [MASTER_ADMIN];
+            if (!adminAccounts.some(a => a.isMaster)) adminAccounts.unshift(MASTER_ADMIN);
+
+            const users = await window._db.loadCollection("shma_user_accounts");
+            userAccounts = users;
+
+            const logs = await window._db.loadCollection("shma_activity_log");
+            activityLog = logs.sort((a, b) => new Date(b.timestamp) - new Date(a.timestamp));
+            if (!activityLog.length) activityLog = [{ id: "init", timestamp: new Date().toISOString(), action: "System Ready", details: "Database loaded", role: "system" }];
+
+            // Live listener for members (real-time across all devices)
+            window._db.listenMembers((liveMembersRaw) => {
+                members = liveMembersRaw.map(m => ({ ...m, id: isNaN(m.id) ? m.id : Number(m.id) }));
+                renderMemberTable();
+                setSyncStatus("synced", '<i class="fas fa-cloud"></i> ✅ Live — synced across all devices');
+            });
+
+            setDefaultDate();
+            setRole("user");
+            renderUserTable();
+            renderActivityLog();
+
+        } catch (e) {
+            console.error(e);
+            setSyncStatus("error", "❌ Database error: " + e.message + " — check your Firebase config");
+            fallbackToLocalStorage();
+        }
+    });
+
+    // ========== FALLBACK: localStorage if Firebase not set up ==========
+    function fallbackToLocalStorage() {
+        setSyncStatus("error", "⚠️ Running offline (localStorage only). Data won't sync across devices.");
+        let stored = localStorage.getItem("shma_members");
+        members = stored ? JSON.parse(stored) : [
+            { id: 1001, name: "Victor Okoth", contact: "0700799828", residence: "Thika Town", category: "adult", categoryLabel: "Adult", present: true, createdBy: "admin", createdAt: new Date().toISOString() },
+            { id: 1002, name: "Lucy Wanjiku", contact: "0722123456", residence: "Makongeni", category: "firstTimeVisitor", categoryLabel: "First Time Visitor", present: false, createdBy: "admin", createdAt: new Date().toISOString() }
+        ];
+        let storedAdmins = localStorage.getItem("shma_admin_accounts");
+        adminAccounts = storedAdmins ? JSON.parse(storedAdmins) : [MASTER_ADMIN];
+        if (!adminAccounts.some(a => a.isMaster)) adminAccounts.unshift(MASTER_ADMIN);
+        userAccounts = JSON.parse(localStorage.getItem("shma_user_accounts") || "[]");
+        activityLog = JSON.parse(localStorage.getItem("shma_activity_log") || "[]") || [{ timestamp: new Date().toISOString(), action: "System Ready", details: "Offline mode", role: "system" }];
+        setDefaultDate(); setRole("user"); renderAll();
+        // Override save to use localStorage
+        window._db = null;
+    }
+
+    // ========== SAVE ==========
+    async function saveToCloud() {
+        if (!window._db) {
+            // Offline mode
+            localStorage.setItem("shma_members", JSON.stringify(members));
+            localStorage.setItem("shma_admin_accounts", JSON.stringify(adminAccounts));
+            localStorage.setItem("shma_user_accounts", JSON.stringify(userAccounts));
+            localStorage.setItem("shma_activity_log", JSON.stringify(activityLog));
+        }
+        // Members are saved individually per operation for real-time sync
+        // Other collections saved in bulk here
+        if (window._db) {
+            try {
+                for (const a of adminAccounts) await window._db.saveDoc("shma_admin_accounts", a.id || a.name, a);
+                for (const u of userAccounts) await window._db.saveDoc("shma_user_accounts", u.id, u);
+                const logSlice = activityLog.slice(0, 50);
+                for (const l of logSlice) await window._db.saveDoc("shma_activity_log", l.id || l.timestamp, l);
+            } catch (e) { console.warn("Cloud save partial error:", e); }
+        }
+    }
+
+    async function saveMember(member) {
+        if (window._db) {
+            await window._db.saveDoc("shma_members", String(member.id), member);
+        } else {
+            localStorage.setItem("shma_members", JSON.stringify(members));
+        }
+    }
+    async function removeMember(id) {
+        if (window._db) {
+            await window._db.deleteDocument("shma_members", String(id));
+        } else {
+            localStorage.setItem("shma_members", JSON.stringify(members));
+        }
+    }
+
+    // ========== LOGS ==========
+    function addLog(action, details, rolePerformed) {
+        const entry = { id: Date.now().toString(), timestamp: new Date().toISOString(), action, details, role: rolePerformed || currentRole };
+        activityLog.unshift(entry);
+        if (activityLog.length > 150) activityLog.pop();
+        saveToCloud();
+        renderActivityLog();
+    }
+
+    // ========== AUTH ==========
+    function authenticate(role, pass) {
+        if (role === "admin") return adminAccounts.some(a => a.password === pass);
+        if (role === "user") return userAccounts.some(u => u.password === pass);
+        return false;
+    }
+
+    // ========== USER MANAGEMENT ==========
+    async function createUser() {
+        if (currentRole !== "admin") { alert("Only Admin can create users"); return; }
+        let name = document.getElementById("newUserName").value.trim();
+        let contact = document.getElementById("newUserContact").value.trim();
+        let pwd = document.getElementById("newUserPassword").value.trim();
+        if (!name || !contact || !pwd) { alert("All fields required"); return; }
+        if (userAccounts.some(u => u.name.toLowerCase() === name.toLowerCase())) { alert("User exists"); return; }
+        const u = { id: "user_" + Date.now(), name, contact, password: pwd, role: "user", createdAt: new Date().toISOString() };
+        userAccounts.push(u);
+        await saveToCloud();
+        addLog("User Created", `New user: ${name}`, "admin");
+        renderUserTable();
+        alert(`✅ User ${name} created! Password: ${pwd}`);
+    }
+    async function deleteUser(id) {
+        if (currentRole !== "admin") return;
+        let u = userAccounts.find(u => u.id === id);
+        if (confirm(`Delete ${u?.name}?`)) {
+            userAccounts = userAccounts.filter(u => u.id !== id);
+            await saveToCloud();
+            addLog("User Deleted", `Removed ${u?.name}`, "admin");
+            renderUserTable();
+        }
+    }
+    function renderUserTable() {
+        let tbody = document.getElementById("userAccountsList");
+        if (!tbody) return;
+        if (userAccounts.length === 0) { tbody.innerHTML = "<tr><td colspan='4'>No users</td></tr>"; return; }
+        let html = "";
+        userAccounts.forEach(u => {
+            html += `<tr><td>${escapeHtml(u.name)}</td><td>${escapeHtml(u.contact)}</td><td>${new Date(u.createdAt).toLocaleDateString()}</td><td><button class="btn-danger" onclick="deleteUser('${u.id}')"><i class="fas fa-trash"></i></button></td></tr>`;
+        });
+        tbody.innerHTML = html;
+    }
+
+    // ========== MEMBER MANAGEMENT ==========
+    function getCatLabel(cat) {
+        const m = { adult: "Adult", child: "Child", firstTimeVisitor: "First Time Visitor", repentanceVisitor: "Visitor from Repentance" };
+        return m[cat] || "Adult";
+    }
+    async function registerMember() {
+        let name = document.getElementById("regName").value.trim();
+        let contact = document.getElementById("regContact").value.trim();
+        let residence = document.getElementById("regResidence").value.trim();
+        let passport = document.getElementById("regPassport").value.trim();
+        let category = "";
+        let radios = document.getElementsByName("visitorType");
+        for (let r of radios) if (r.checked) { category = r.value; break; }
+        if (!name) { alert("Name required"); return; }
+        if (!contact) { alert("Contact required"); return; }
+        if (members.some(m => m.name.toLowerCase() === name.toLowerCase())) { alert("Member already exists!"); return; }
+        let newMember = {
+            id: Date.now(), name, contact: contact.replace(/\s/g, ''),
+            residence: residence || "—", passport: passport || "—", category, categoryLabel: getCatLabel(category),
+            present: false, createdBy: currentRole === "admin" ? "admin" : "user",
+            createdAt: new Date().toISOString()
+        };
+        members.push(newMember);
+        await saveMember(newMember);
+        addLog("Member Registered", `Added: ${name}`, "user");
+        // renderMemberTable() called automatically via live listener if Firebase active
+        if (!window._db) renderMemberTable();
+        document.getElementById("regName").value = "";
+        document.getElementById("regContact").value = "";
+        document.getElementById("regResidence").value = "";
+        document.getElementById("regPassport").value = "";
+        document.querySelector('input[name="visitorType"][value="adult"]').checked = true;
+        alert(`✅ ${name} registered!`);
+    }
+    async function toggleAttendance(id) {
+        let m = members.find(m => String(m.id) === String(id));
+        if (m) {
+            m.present = !m.present;
+            await saveMember(m);
+            addLog("Attendance", `${m.name} → ${m.present ? "Present" : "Absent"}`, currentRole);
+            if (!window._db) renderMemberTable();
+        }
+    }
+    async function editMember(id) {
+        if (currentRole !== "admin") { alert("Only Admin can edit data"); return; }
+        let m = members.find(m => String(m.id) === String(id));
+        if (!m) return;
+        let nn = prompt("Edit Name:", m.name); if (nn?.trim()) m.name = nn.trim();
+        let nc = prompt("Edit Contact:", m.contact); if (nc !== null) m.contact = nc.trim().replace(/\s/g, '') || "—";
+        let nr = prompt("Edit Residence:", m.residence); if (nr !== null) m.residence = nr.trim() || "—";
+        let np = prompt("Edit ID NUMBER/PASSPORT:", m.passport); if (np !== null) m.passport = np.trim() || "—";
+        let ncat = prompt("Category (adult,child,firstTimeVisitor,repentanceVisitor):", m.category);
+        if (ncat && ["adult", "child", "firstTimeVisitor", "repentanceVisitor"].includes(ncat.toLowerCase())) {
+            m.category = ncat.toLowerCase(); m.categoryLabel = getCatLabel(m.category);
+        }
+        await saveMember(m);
+        addLog("Member Edited", `Edited ${m.name}`, "admin");
+        if (!window._db) renderMemberTable();
+    }
+    async function deleteMember(id) {
+        if (currentRole !== "admin") { alert("Only Admin can delete"); return; }
+        let m = members.find(m => String(m.id) === String(id));
+        if (m && confirm(`Delete ${m.name}?`)) {
+            members = members.filter(m => String(m.id) !== String(id));
+            await removeMember(id);
+            addLog("Member Deleted", `Removed ${m.name}`, "admin");
+            if (!window._db) renderMemberTable();
+        }
+    }
+    function renderMemberTable() {
+        let tbody = document.getElementById("membersTableBody");
+        if (!members.length) { tbody.innerHTML = "<tr><td colspan='7'>No members. Register first.</td></tr>"; return; }
+        let html = "";
+        members.forEach((m, i) => {
+            let statusClass = m.present ? "present" : "absent";
+            let statusText = m.present ? "Present" : "Absent";
+            let actions = (currentRole === "admin")
+                ? `<div style="display:flex;gap:4px;"><button onclick="toggleAttendance('${m.id}')"><i class="fas fa-exchange-alt"></i> ${m.present ? 'Absent' : 'Present'}</button><button onclick="editMember('${m.id}')"><i class="fas fa-edit"></i></button><button class="btn-danger" onclick="deleteMember('${m.id}')"><i class="fas fa-trash"></i></button></div>`
+                : `<button onclick="toggleAttendance('${m.id}')"><i class="fas fa-exchange-alt"></i> ${m.present ? 'Mark Absent' : 'Mark Present'}</button>`;
+            html += `<tr><td>${i + 1}</td><td style="text-align: left;"><strong>${escapeHtml(m.name)}</strong><br><span style="font-size:10px;">by ${m.createdBy || 'system'}</span></td><td>${escapeHtml(m.contact)}</td><td>${escapeHtml(m.residence)}</td><td>${escapeHtml(m.passport || '—')}</td><td>${m.categoryLabel}</td><td><span class="status-badge ${statusClass}">${statusText}</span></td><td>${actions}</td></tr>`;
+        });
+        tbody.innerHTML = html;
+    }
+
+    // ========== REPORTS ==========
+    let currentReportHTML = "";
+    function generateTally() {
+        let date = document.getElementById("sundayServiceDate").value;
+        if (!date) { alert("Select Sunday date"); return; }
+        let fd = new Date(date).toLocaleDateString('en-KE', { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' });
+        let adults = 0, children = 0, visitors = 0;
+        members.forEach(m => { if (m.present) { if (m.category === "adult") adults++; else if (m.category === "child") children++; else visitors++; } });
+        let total = adults + children + visitors;
+        let html = `<div id="reportForExport" style="padding:20px;background:white;border-radius:20px;text-align:center;"><div style="font-size:48px;">🕊️</div><h2>SUPER HIGHWAY MAIN ALTAR</h2><h3>Thika West | Repentance & Holiness</h3><div class="date-badge">📅 ${fd}</div><h3>📊 SUNDAY SERVICE TALLY</h3><table style="width:80%;margin:20px auto;border-collapse:collapse;"><tr style="background:#eef3e6;"><th>CATEGORY</th><th>COUNT</th></tr><tr><td>👨‍👩 Adults</td><td><strong>${adults}</strong></td></tr><tr><td>🧒 Children</td><td><strong>${children}</strong></td></tr><tr><td>✝️ Visitors</td><td><strong>${visitors}</strong></td></tr><tr style="background:#fef0cf;"><td><strong>TOTAL</strong></td><td><strong>${total}</strong></td></tr></table><p style="font-size:11px;">Generated: ${new Date().toLocaleString()}</p></div>`;
+        document.getElementById("reportDisplay").innerHTML = html;
+        document.getElementById("reportDisplay").style.display = "block";
+        document.getElementById("sendReportSection").style.display = "flex";
+        currentReportHTML = html;
+        addLog("Tally Report", `Date: ${fd} | Total: ${total}`, currentRole);
+    }
+    function generateMemberDetail() {
+        if (!members.length) { alert("No members"); return; }
+        let rows = "";
+        members.forEach((m, i) => { rows += `<tr><td>${i + 1}</td><td style="text-align: left;">${escapeHtml(m.name)}</td><td>${escapeHtml(m.contact)}</td><td>${escapeHtml(m.residence)}</td><td>${escapeHtml(m.passport || '—')}</td><td>${m.categoryLabel}</td><td>${m.present ? "Present" : "Absent"}</td></tr>`; });
+        let html = `<div id="reportForExport" style="padding:20px;background:white;"><h3>Member Details Sheet</h3><table border="1" style="width:100%;border-collapse:collapse;"><thead><tr><th>#</th><th>NAME</th><th>CONTACT</th><th>RESIDENCE</th><th>ID NUMBER/PASSPORT</th><th>CATEGORY</th><th>STATUS</th></tr></thead><tbody>${rows}</tbody></table><p>Total Members: ${members.length}</p></div>`;
+        document.getElementById("reportDisplay").innerHTML = html;
+        document.getElementById("reportDisplay").style.display = "block";
+        document.getElementById("sendReportSection").style.display = "flex";
+        currentReportHTML = html;
+        addLog("Member Detail Report", `Generated ${members.length} members`, currentRole);
+    }
+    async function exportAsPDF() {
+        let el = document.getElementById("reportForExport");
+        if (!el) { alert("Generate report first"); return; }
+        try {
+            let canvas = await html2canvas(el, { scale: 2, backgroundColor: '#ffffff' });
+            let imgData = canvas.toDataURL('image/png');
+            let { jsPDF } = window.jspdf;
+            let pdf = new jsPDF('p', 'mm', 'a4');
+            let imgWidth = 190, imgHeight = (canvas.height * imgWidth) / canvas.width;
+            pdf.addImage(imgData, 'PNG', 10, 10, imgWidth, imgHeight);
+            pdf.save(`SHMA_Report_${new Date().toISOString().slice(0, 10)}.pdf`);
+            addLog("PDF Export", "PDF saved", currentRole);
+            alert("PDF saved!");
+        } catch (e) { alert("Error: " + e.message); }
+    }
+    async function exportAsPNG() {
+        let el = document.getElementById("reportForExport");
+        if (!el) { alert("Generate report first"); return; }
+        try {
+            let canvas = await html2canvas(el, { scale: 2, backgroundColor: '#ffffff' });
+            let link = document.createElement('a');
+            link.download = `SHMA_Report_${new Date().toISOString().slice(0, 10)}.png`;
+            link.href = canvas.toDataURL(); link.click();
+            addLog("PNG Export", "PNG saved", currentRole);
+        } catch (e) { alert("Error: " + e.message); }
+    }
+    function shareWhatsApp() {
+        let recipient = document.getElementById("recipientInfo").value.trim();
+        let msg = encodeURIComponent("🙏 SUPER HIGHWAY MAIN ALTAR - Report attached. God bless you!");
+        let url = `https://wa.me/${recipient.replace(/\D/g, '') || ''}?text=${msg}`;
+        if (!recipient) url = `https://wa.me/?text=${msg}`;
+        window.open(url, '_blank');
+        addLog("WhatsApp Share", `Shared to ${recipient || "broadcast"}`, currentRole);
+    }
+    function exportExcel() {
+        let data = members.map((m, i) => ({ "#": i + 1, "Name": m.name, "Contact": m.contact, "Residence": m.residence, "Category": m.categoryLabel, "Status": m.present ? "Present" : "Absent" }));
+        let ws = XLSX.utils.json_to_sheet(data);
+        let wb = XLSX.utils.book_new();
+        XLSX.utils.book_append_sheet(wb, ws, "SHMA_Members");
+        XLSX.writeFile(wb, `SHMA_${new Date().toISOString().slice(0, 10)}.xlsx`);
+        addLog("Excel Export", `Exported ${members.length} records`, currentRole);
+        alert("Excel downloaded!");
+    }
+    function showAbsent() {
+        let absent = members.filter(m => !m.present);
+        if (!absent.length) { document.getElementById("absentListPreview").innerHTML = "<div class='note-text'>✅ No absent members</div>"; return; }
+        let html = `<strong>${absent.length} Absent Members:</strong><ul>${absent.map(m => `<li>${escapeHtml(m.name)} - ${escapeHtml(m.contact)}</li>`).join('')}</ul>`;
+        document.getElementById("absentListPreview").innerHTML = html;
+    }
+
+    function getSenderPhone() {
+        return document.getElementById("smsSenderPhone").value.trim();
+    }
+
+    function openSmsComposer(recipients, message) {
+        const normalized = recipients.map(p => p.replace(/[^0-9+]/g, '')).filter(Boolean);
+        if (!normalized.length) {
+            alert("No valid recipient phone numbers available.");
+            return;
+        }
+        const recipientList = normalized.join(",");
+        const encodedMessage = encodeURIComponent(message);
+        const smsUrl = `sms:${recipientList}?body=${encodedMessage}`;
+
+        const link = document.createElement('a');
+        link.href = smsUrl;
+        link.style.display = 'none';
+        document.body.appendChild(link);
+        link.click();
+        document.body.removeChild(link);
+    }
+
+    async function sendSms(recipients, message) {
+        const senderPhone = getSenderPhone();
+        if (!senderPhone) { alert("Enter the phone number that will send the SMS."); return; }
+        if (!recipients.length) { alert("No recipient numbers available."); return; }
+        document.getElementById("smsResult").innerHTML = `Opening SMS composer for ${senderPhone}...`;        
+        openSmsComposer(recipients, message);
+        addLog("SMS Broadcast", `Opened SMS composer from ${senderPhone} to ${recipients.length} recipients`, currentRole);
+    }
+
+    function sendToAll() {
+        let phones = members.map(m => m.contact).filter(p => p && p.length >= 9);
+        if (!phones.length) { alert("No contacts"); return; }
+        let message = document.getElementById("smsMessage").value.trim();
+        if (!message) { alert("Enter the message to send"); return; }
+        sendSms(phones, message);
+    }
+    function sendToAbsent() {
+        let absent = members.filter(m => !m.present).map(m => m.contact).filter(p => p && p.length >= 9);
+        if (!absent.length) { alert("No absent members"); return; }
+        let message = document.getElementById("smsMessage").value.trim();
+        if (!message) { alert("Enter the message to send"); return; }
+        sendSms(absent, message);
+    }
+    function copyNumbers() {
+        let phones = members.map(m => m.contact).filter(p => p);
+        if (phones.length) {
+            document.getElementById("smsResult").innerHTML = `All Numbers:<br><textarea rows="10" style="width:100%;">${phones.join("\n")}</textarea>`;
+            addLog("SMS Broadcast", `Displayed ${phones.length} numbers`, currentRole);
+        }
+    }
+
+    // ========== LOGS ==========
+    function renderActivityLog() {
+        let c = document.getElementById("activityLogContainer");
+        if (!c) return;
+        let html = "";
+        activityLog.slice(0, 40).forEach(l => {
+            html += `<div>${new Date(l.timestamp).toLocaleString()} | [${(l.role || '').toUpperCase()}] ${l.action}: ${l.details}</div>`;
+        });
+        c.innerHTML = html || "<div>No logs</div>";
+    }
+    async function clearLogs() {
+        if (currentRole === "admin") {
+            activityLog = [{ id: Date.now().toString(), timestamp: new Date().toISOString(), action: "Logs Cleared", details: "By admin", role: "admin" }];
+            await saveToCloud();
+            renderActivityLog();
+        } else alert("Admin only");
+    }
+
+    // ========== ROLES ==========
+    function setRole(role, pass = "") {
+        if (role === "admin") {
+            if (!authenticate("admin", pass)) { alert("Invalid admin password. Use: admin123"); return false; }
+            currentRole = "admin";
+            document.getElementById("roleDisplay").innerHTML = `<i class="fas fa-shield-alt"></i> ADMIN MODE`;
+            document.getElementById("roleDisplay").className = "role-badge admin-badge";
+            document.getElementById("createUserSection").style.display = "block";
+            document.getElementById("adminLogCard").style.display = "block";
+            document.getElementById("smsSection").style.display = "block";
+            addLog("Admin Login", "Logged in as Admin", "admin");
+        } else {
+            if (pass && !authenticate("user", pass)) { alert("Invalid user password"); return false; }
+            currentRole = "user";
+            document.getElementById("roleDisplay").innerHTML = `<i class="fas fa-user"></i> USER MODE`;
+            document.getElementById("roleDisplay").className = "role-badge user-badge";
+            document.getElementById("createUserSection").style.display = "none";
+            document.getElementById("adminLogCard").style.display = "none";
+            document.getElementById("smsSection").style.display = "block";
+        }
+        renderMemberTable();
+        return true;
+    }
+
+    function setDefaultDate() {
+        let d = new Date(); d.setDate(d.getDate() + (7 - d.getDay()) % 7);
+        let inp = document.getElementById("sundayServiceDate");
+        if (inp && !inp.value) inp.value = d.toISOString().split('T')[0];
+    }
+    function renderAll() { renderMemberTable(); renderUserTable(); renderActivityLog(); }
+    function escapeHtml(s) { if (!s) return ""; return s.replace(/[&<>]/g, m => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' }[m])); }
+
+    // ========== EVENT LISTENERS ==========
+    document.getElementById("registerBtn")?.addEventListener("click", registerMember);
+    document.getElementById("clearFormBtn")?.addEventListener("click", () => {
+        document.getElementById("regName").value = "";
+        document.getElementById("regContact").value = "";
+        document.getElementById("regResidence").value = "";
+        document.getElementById("regPassport").value = "";
+        document.querySelector('input[name="visitorType"][value="adult"]').checked = true;
+    });
+    document.getElementById("generateTallyBtn")?.addEventListener("click", generateTally);
+    document.getElementById("generateMembersDetailBtn")?.addEventListener("click", generateMemberDetail);
+    document.getElementById("exportExcelBtn")?.addEventListener("click", exportExcel);
+    document.getElementById("fetchAbsentBtn")?.addEventListener("click", showAbsent);
+    document.getElementById("sendAsPdfBtn")?.addEventListener("click", exportAsPDF);
+    document.getElementById("sendAsPngBtn")?.addEventListener("click", exportAsPNG);
+    document.getElementById("whatsappShareBtn")?.addEventListener("click", shareWhatsApp);
+    document.getElementById("switchAdminBtn")?.addEventListener("click", () => {
+        let pwd = document.getElementById("accessKey").value;
+        if (setRole("admin", pwd)) document.getElementById("accessKey").value = "";
+    });
+    document.getElementById("switchUserBtn")?.addEventListener("click", () => {
+        let pwd = document.getElementById("accessKey").value;
+        if (pwd) setRole("user", pwd); else setRole("user");
+        document.getElementById("accessKey").value = "";
+    });
+    document.getElementById("clearLogBtn")?.addEventListener("click", clearLogs);
+    document.getElementById("createUserBtn")?.addEventListener("click", createUser);
+    document.getElementById("resetUserFormBtn")?.addEventListener("click", () => {
+        document.getElementById("newUserName").value = "John Mwangi";
+        document.getElementById("newUserContact").value = "0712345678";
+        document.getElementById("newUserPassword").value = "user123";
+    });
+    document.getElementById("sendToAllBtn")?.addEventListener("click", sendToAll);
+    document.getElementById("sendToAbsentBtn")?.addEventListener("click", sendToAbsent);
+    document.getElementById("copyNumbersBtn")?.addEventListener("click", copyNumbers);
+    window.toggleAttendance = toggleAttendance;
+    window.editMember = editMember;
+    window.deleteMember = deleteMember;
+    window.deleteUser = deleteUser;
+</script>
+</body>
+</html>
